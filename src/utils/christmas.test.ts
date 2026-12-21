@@ -5,6 +5,7 @@ import { writeStoredValue } from './localStorage';
 import { CHRISTMAS_KEY, christmasDue, prepareChristmasGift, readChristmasYears, readChristmasUnlocked, saveChristmasWish, unlockChristmasTheme, updateChristmasYear } from './christmas';
 import { isPersonaRecordKey } from './personaStorage';
 import { CABIN_DEMO, isCabinContent } from './christmasCabin';
+import { CHRISTMAS_LETTER_PROMPT } from './christmasLetterPrompt';
 const values = new Map<string,string>();
 Object.defineProperty(globalThis,'window',{configurable:true,value:{dispatchEvent:()=>true,localStorage:{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v),removeItem:(k:string)=>values.delete(k),clear:()=>values.clear(),key:(i:number)=>[...values.keys()][i]??null,get length(){return values.size}}}});
 beforeEach(async()=>{await clearDbStorage();writeStoredValue('pocketos:wechat-contacts',[{id:'a',name:'林渡',persona:'安静、独立思考',avatarUrl:'PHOTO_NOT_CONTEXT',worldBooks:[]}]);writeStoredValue('yyphone:api-presets',[{id:'api',name:'test',endpoint:'https://test.invalid/v1',apiKey:'test',model:'test'}]);});
@@ -53,10 +54,10 @@ test('cabin allows brief character remarks and long letters without length quota
  assert(!isCabinContent({...CABIN_DEMO,secret:'   '}));
 });
 test('gift request includes the latest 200 complete visible messages and active user persona',async()=>{
- writeStoredValue('pocketos:personas',{activeProfileId:'p',profiles:[{id:'p',name:'测试玩家',personality:'爱看星星',background:'住在海边'}]});
- writeStoredValue('yyphone:wechat-chats',[{id:'chat',type:'direct',participantIds:['a'],messages:Array.from({length:205},(_,i)=>({id:`c${i}`,senderId:i%2?'user':'a',text:`CHAT_${String(i).padStart(3,'0')}_`+'长'.repeat(220),createdAt:new Date(2026,11,20,0,i).toISOString()}))}]);
+ writeStoredValue('pocketos:personas',{activeProfileId:'p',profiles:[{id:'p',name:'测试玩家',personality:'爱看星星',background:'住在海边',speakingStyle:'简短直接'}]});
+ writeStoredValue('yyphone:wechat-chats',[{id:'chat',type:'direct',participantIds:['a'],context:'相识多年的朋友',messages:Array.from({length:205},(_,i)=>({id:`c${i}`,senderId:i%2?'user':'a',text:`CHAT_${String(i).padStart(3,'0')}_`+'长'.repeat(220),createdAt:new Date(2026,11,20,0,i).toISOString()}))}]);
  await updateChristmasYear(2026,{wish:{text:'一场冬日旅行',characterId:'a'}});
- mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{const body=JSON.parse(String(init.body));const task=JSON.parse(body.messages.at(-1).content);assert.equal(task.material.filter((s:any)=>s.kind==='chat').length,200);assert(task.material[0].text.startsWith('CHAT_005_'));assert(task.material[199].text.endsWith('长'.repeat(220)));assert.equal(task.user.personality,'爱看星星');return answer()});
+ mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{const body=JSON.parse(String(init.body));const task=JSON.parse(body.messages.at(-1).content);assert(body.messages[0].content.includes(CHRISTMAS_LETTER_PROMPT));assert(!Object.hasOwn(body,'max_tokens'));assert.equal(task.material.filter((s:any)=>s.kind==='chat').length,200);assert(task.material[0].text.startsWith('CHAT_005_'));assert(task.material[199].text.endsWith('长'.repeat(220)));assert.equal(task.user.personality,'爱看星星');assert.equal(task.user.speakingStyle,'简短直接');assert(task.character.relation.some((s:string)=>s.includes('相识多年的朋友')));assert.equal(task.materialSpeakers.character,'林渡');return answer()});
  await prepareChristmasGift(2026,new AbortController().signal);
 });
 test('failed or aborted generation leaves the wish available and never records an incomplete gift',async()=>{

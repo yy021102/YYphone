@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
-import { CHRISTMAS_CHANGE, CHRISTMAS_OPEN, christmasDue, prepareChristmasGift, readChristmasEnabled, readChristmasYears, readChristmasUnlocked, saveChristmasWish, unlockChristmasTheme, updateChristmasYear, type ChristmasGift } from '../utils/christmas';
+import { CHRISTMAS_CHANGE, CHRISTMAS_OPEN, christmasDue, prepareChristmasGift, readChristmasEnabled, readChristmasYears, saveChristmasWish, updateChristmasYear, type ChristmasGift } from '../utils/christmas';
 import { readBirthdayCharacters } from '../utils/birthday';
 import './christmas.css';
-import { canOpenChristmas, readChristmasDebugAccess } from '../utils/christmasAccess';
+import { canOpenChristmas } from '../utils/christmasAccess';
 import { ChristmasCabin } from './ChristmasCabin';
 import { CABIN_DEMO } from '../utils/christmasCabin';
+import { claimWinterGifts, readWinterGifts } from '../utils/christmasDecorations';
+import { WinterGiftPreview } from './WinterGiftPreview';
 
 type Scene = { year: number; phase: 'wish' | 'gifts'; preview: boolean };
 export function ChristmasRuntime({ unlocked, atHome, blocked, onOpenBeauty }: { unlocked: boolean; atHome: boolean; blocked: boolean; onOpenBeauty: () => void }) {
@@ -35,7 +37,7 @@ function ChristmasScene({ year, phase: initialPhase, preview, onClose, onBeauty 
   const [panel, setPanel] = useState<'wish' | 'role' | 'creator' | null>(phase === 'wish' ? 'wish' : null);
   const [sent, setSent] = useState(false), [lit, setLit] = useState(false), [dog, setDog] = useState(false);
   const [gift, setGift] = useState<ChristmasGift | null>(preview ? null : saved?.gift ?? null), [busy, setBusy] = useState(false), [error, setError] = useState('');
-  const [reward, setReward] = useState(readChristmasUnlocked), [saving, setSaving] = useState(false);
+  const [reward, setReward] = useState(() => readWinterGifts().claimed), [saving, setSaving] = useState(false);
   const controller = useRef<AbortController | null>(null);
   const [cabinOpen, setCabinOpen] = useState(false);
   useEffect(() => () => controller.current?.abort(), []);
@@ -64,7 +66,7 @@ function ChristmasScene({ year, phase: initialPhase, preview, onClose, onBeauty 
   const redeem = async () => {
     if (saving || preview) return;
     setSaving(true); setError('');
-    try { await unlockChristmasTheme(); setReward(true); }
+    try { await claimWinterGifts(); setReward(true); }
     catch { setError('礼物暂时没有收好，请重试。'); }
     finally { setSaving(false); }
   };
@@ -91,8 +93,7 @@ function ChristmasScene({ year, phase: initialPhase, preview, onClose, onBeauty 
       <h1>{panel === 'wish' ? '寄往圣诞夜' : panel === 'creator' ? '歪歪的赠礼' : gift?.name ?? '一份还未拆开的心意'}</h1>
       {panel === 'wish' ? <><label>我的愿望<textarea aria-label="圣诞愿望" maxLength={3000} rows={5} value={text} onChange={e => setText(e.target.value)} disabled={saving}/></label><label>想寄给谁<select aria-label="圣诞收信角色" value={characterId} disabled={saving} onChange={e => setCharacterId(e.target.value)}><option value="">选择收信人</option>{characters.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label><button className="christmas-action" disabled={saving} onClick={() => void send()}>{saving ? '正在寄出…' : '寄出愿望'}</button></> : panel === 'role' ? <>
         {preview ? <><p>一件认真挑选的小礼物，和一封属于你们的圣诞祝福。</p><p>正式拆开时，会由你指定的角色回应愿望。</p></> : gift ? <>{gift.cabin ? <p>{gift.characterName}{"为你留了一间亮着灯的小屋。进去慢慢探索，再亲手拆开礼物。"}</p> : <><p className="christmas-gift-description">{gift.description}</p><div className="christmas-letter">{gift.blessing}</div><footer>—— {gift.characterName}</footer></>}</> : <><p>{busy ? '屋里的灯还亮着，TA正在准备你的礼物…' : saved?.wish ? '礼物还在小屋里。' : '今年没有寄出愿望，也可以拆开歪歪留给你的那份礼物。'}</p>{saved?.wish && !busy && <button className="christmas-action" onClick={() => void generate()}>准备礼物</button>}{busy && <button type="button" onClick={() => { controller.current?.abort(); controller.current = null; setBusy(false); }}>暂停准备</button>}</>}
-      </> : <><div className="christmas-theme-swatch">✧<span>雪夜来信</span><small>奶白 · 雾蓝 · 冬日灯火</small></div><p>送你一座亮着灯的小屋，和一整套圣诞桌面。</p>{preview ? <p>圣诞主题已经开放，可以到美化里直接使用。</p> : <button className="christmas-action" disabled={saving} onClick={() => reward ? void seeTheme() : void redeem()}>{reward ? '去美化看看' : '收下这份礼物'}</button>}</>}
-      {preview && readChristmasDebugAccess() && panel === 'creator' && <button type="button" className="christmas-action" onClick={onBeauty}>试用圣诞主题</button>}
+      </> : <><WinterGiftPreview/><p>送你一只雪人小 P，再下一场只属于桌面的雪。</p><p>不用更换壁纸和主题。雪人陪你待在主页，小雪花慢慢落下，打开其他应用就会收起。</p>{preview ? <p>正式收下后，可以在圣诞开屏设置里分别开关两份礼物。</p> : <button className="christmas-action" disabled={saving} onClick={() => reward ? void seeTheme() : void redeem()}>{reward ? '管理冬日礼物' : '收下这两份礼物'}</button>}</>}
       {panel === 'role' && (preview || gift?.cabin) && <button type="button" className="christmas-action" onClick={() => setCabinOpen(true)}>{preview ? '试玩互动小屋' : '走进 TA 准备的小屋'}</button>}
       {preview && <p className="christmas-preview-note">预览不会调用 API、保存愿望或解锁赠礼</p>}
       {error && <p role="alert" className="christmas-error">{error}</p>}

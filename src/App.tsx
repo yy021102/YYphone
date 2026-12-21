@@ -27,6 +27,8 @@ import { BirthdayRuntime } from './components/BirthdayRuntime';
 import { HalloweenRuntime } from './components/HalloweenRuntime';
 import { ChristmasRuntime } from './components/ChristmasRuntime';
 import { canChooseChristmasTheme } from './utils/christmas';
+import { readWinterGifts, WINTER_GIFTS_CHANGE } from './utils/christmasDecorations';
+import { HomeSnowfall } from './components/HomeSnowfall';
 import { birthdayIsDue, readBirthdaySettings, readBirthdaySeen } from './utils/birthday';
 import { HomeScreen } from './components/HomeScreen';
 import { EdgeSwipeBack } from './components/EdgeSwipeBack';
@@ -303,6 +305,12 @@ export default function App() {
   useEffect(() => { if (activeApp === 'phone_explorer') setPhoneExplorerOpened(true); }, [activeApp]);
   const [birthdayOpen, setBirthdayOpen] = useState(false);
   const [littlePOpen, setLittlePOpen] = useState(false);
+  const [winterGifts, setWinterGifts] = useState(readWinterGifts);
+  useEffect(() => {
+    const refresh = () => setWinterGifts(readWinterGifts());
+    window.addEventListener(WINTER_GIFTS_CHANGE, refresh);
+    return () => window.removeEventListener(WINTER_GIFTS_CHANGE, refresh);
+  }, []);
   const [littlePVisible, setLittlePVisible] = useState(() =>
     readSetting(LITTLE_P_VISIBLE_KEY, true, (value): value is boolean => typeof value === 'boolean')
   );
@@ -852,8 +860,9 @@ export default function App() {
           </div>
         </div>
         {!isLocked && !activeApp && littlePVisible && (
-          <LittlePLauncher ghost={activeHomeStyle === 'halloween'} snowman={activeHomeStyle === 'christmas'} imageUrl={beautySettings.appIcons['little-p']} onOpen={() => setLittlePOpen(true)}/>
+          <LittlePLauncher ghost={activeHomeStyle === 'halloween'} snowman={winterGifts.claimed && winterGifts.snowman} imageUrl={beautySettings.appIcons['little-p']} onOpen={() => setLittlePOpen(true)}/>
         )}
+        {!isLocked && !activeApp && !openingVisible && winterGifts.claimed && winterGifts.snowfall && <HomeSnowfall/>}
         <LittlePPanel open={littlePOpen && littlePVisible && !isLocked && !activeApp}
           onClose={() => setLittlePOpen(false)} onHide={() => handleLittlePVisible(false)} />
         <BlockedContactRuntime enabled={!isLocked} />
