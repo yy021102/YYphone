@@ -52,7 +52,7 @@ const rows = (key: string): Row[] => readStoredValue(key, [], (v): v is unknown[
 const date = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value)) ? value : '';
 
 /** Read only the current timeline. Legacy unscoped memory stays readable without migrating it. */
-export function readTheaterSnapshot(charId: string): TheaterSnapshot {
+export function readTheaterSnapshot(charId: string, options: { historyLimit?: number; messageLength?: number } = {}): TheaterSnapshot {
   const contacts = rows('pocketos:wechat-contacts');
   const contact = contacts.find(c => c.id === charId);
   const charName = text(contact?.name, 60) || '你';
@@ -64,12 +64,12 @@ export function readTheaterSnapshot(charId: string): TheaterSnapshot {
   const messages = (Array.isArray(chat?.messages) ? chat.messages : []).filter(record)
     .filter(m => !m.hidden && (m.senderId === 'user' || m.senderId === charId) &&
       !['thought', 'thinking', 'context-note', 'system', 'recalled'].includes(String(m.kind)))
-    .slice(-THEATER_HISTORY_LIMIT);
+    .slice(-(options.historyLimit ?? THEATER_HISTORY_LIMIT));
   const sources = messages.map<TheaterSource>((m, i) => ({
     id: `c${i + 1}`, kind: 'chat', speaker: m.senderId === 'user' ? userName : charName,
-    date: date(m.createdAt), text: describeForSummary(m, 180),
+    date: date(m.createdAt), text: describeForSummary(m, options.messageLength ?? 180),
     quotable: (!m.kind || m.kind === 'text') && !!text(m.text),
-    ...(text(m.text, Infinity).length > 180 ? { excerpt: true } : {}),
+    ...(text(m.text, Infinity).length > (options.messageLength ?? 180) ? { excerpt: true } : {}),
   })).filter(s => s.text && s.text !== '[消息]');
 
   const query = sources.slice(-40).map(s => s.text).join('');

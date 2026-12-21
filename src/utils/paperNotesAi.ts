@@ -24,7 +24,7 @@ const request = async (selected: PaperAuthor, task: string) => {
   return parseAiJson(await requestConfiguredAiText(
     [...messages.filter((message) => message.role === 'system').map((message) => message.content), ...rules].join('\n\n'),
     task, {
-      json: true, includeGlobalWorldBooks: false, maxTokens: 1500,
+      json: true, includeGlobalWorldBooks: false,
       history: messages.flatMap((message) => message.role === 'system' ? [] : [{
         role: message.role, content: message.content,
       }]),

@@ -2,7 +2,7 @@ export const CHRISTMAS_ACCESS_CHANGE = 'yyphone:christmas-access-change';
 const SESSION_KEY = 'yyphone:christmas-preview-access';
 const PASSWORD_HASH = '277375b99e186c72ac38ac47b03199038342fe0389be8765476fa2be0c5b5649';
 let granted = false;
-export const christmasReleased = (now = new Date()) => now >= new Date(2026, 11, 24);
+export const christmasReleased = (_now = new Date()) => true;
 export function readChristmasDebugAccess() {
   try { return granted || window.sessionStorage.getItem(SESSION_KEY) === 'granted'; } catch { return granted; }
 }

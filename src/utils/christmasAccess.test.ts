@@ -4,10 +4,11 @@ import { canOpenChristmas, christmasReleased, readChristmasDebugAccess, unlockCh
 import { canChooseChristmasTheme } from './christmas';
 const session = new Map<string,string>();let eventCount=0;
 Object.defineProperty(globalThis,'window',{configurable:true,value:{sessionStorage:{getItem:(k:string)=>session.get(k)??null,setItem:(k:string,v:string)=>session.set(k,v)},dispatchEvent:()=>{eventCount++;return true}}});
-test('the early entry stays locked; the formal event opens on local Christmas Eve',()=>{
- assert.equal(christmasReleased(new Date(2026,11,23,23,59)),false);
+test('Christmas entry and theme are available immediately without a password',()=>{
+ assert.equal(christmasReleased(new Date(2026,11,22)),true);
  assert.equal(christmasReleased(new Date(2026,11,24)),true);
- assert.equal(canOpenChristmas(new Date(2026,10,16)),false);
+ assert.equal(canOpenChristmas(new Date(2026,10,16)),true);
+ assert.equal(canChooseChristmasTheme(),true);
  assert.equal(readChristmasDebugAccess(),false);
 });
 test('wrong passwords do not grant access; correct password enables session-only early theme testing',async()=>{
