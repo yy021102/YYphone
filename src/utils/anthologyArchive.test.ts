@@ -35,6 +35,17 @@ test('merge preserves local edits while explicit replacement restores the backup
   await importAnthologyArchive(archive, 'replace'); assert.deepEqual(readAnthologyArticles(), archive.articles);
 });
 
+test('backups preserve every reader and author follow-up in its original order', async () => {
+  const turns = [
+    { id: 'u2', speaker: 'user' as const, name: '读者', avatarUrl: '', body: '我还想问', createdAt: '2026-11-19' },
+    { id: 'a2', speaker: 'author' as const, name: '林渡', avatarUrl: '', body: '接着上次说', createdAt: '2026-11-19' },
+  ];
+  saveAnthologyArticle({ ...article('thread'), discussion: [{ id: 'd', userName: '读者', userAvatar: '', body: '第一条留言', createdAt: '2026-11-18', reply: { body: '第一条回应', authorName: '林渡', createdAt: '2026-11-18' }, turns }] });
+  const archive = JSON.parse(JSON.stringify(createAnthologyArchive()));
+  await clearAnthologyData(); await importAnthologyArchive(archive, 'replace');
+  assert.deepEqual(readAnthologyArticles()[0].discussion![0].turns, turns);
+});
+
 test('invalid archives and duplicate IDs fail before changing any data', async () => {
   saveAnthologyArticle(article('a')); const original = readStorageString(ANTHOLOGY_KEY), draft = readStorageString(ANTHOLOGY_DRAFT_KEY), archive = createAnthologyArchive();
   for (const bad of [{}, { ...archive, version: 99 }, { ...archive, articles: [...archive.articles, ...archive.articles] }, { ...archive, draft: {} }, { ...archive, articles: [{ title: '不完整' }] }]) {

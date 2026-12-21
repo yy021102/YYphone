@@ -31,9 +31,21 @@ export interface AnthologyDraft {
 export const defaultAnthologyDraft = (): AnthologyDraft => ({ authorId: '', genre: 'narrative', style: 'plain', customStyle: '',
   direction: '', material: '', length: 'medium', attachChats: false, chatCount: 100, attachMemories: false });
 export interface AnthologyAuthor { id: string; name: string; persona: string; avatarUrl: string }
+export interface AnthologyDiscussionTurn {
+  id: string; speaker: 'user' | 'author'; name: string; avatarUrl: string; body: string; createdAt: string;
+}
 export interface AnthologyDiscussion {
   id: string; userName: string; userAvatar: string; body: string; createdAt: string;
   reply?: { body: string; authorName: string; createdAt: string };
+  turns?: AnthologyDiscussionTurn[];
+}
+/** Preserve legacy first comments/replies while exposing one chronological conversation. */
+export function anthologyDiscussionTurns(discussion: AnthologyDiscussion): AnthologyDiscussionTurn[] {
+  return [
+    { id: `${discussion.id}:comment`, speaker: 'user' as const, name: discussion.userName, avatarUrl: discussion.userAvatar, body: discussion.body, createdAt: discussion.createdAt },
+    ...(discussion.reply ? [{ id: `${discussion.id}:reply`, speaker: 'author' as const, name: discussion.reply.authorName, avatarUrl: '', body: discussion.reply.body, createdAt: discussion.reply.createdAt }] : []),
+    ...discussion.turns ?? [],
+  ];
 }
 export interface AnthologyArticle {
   id: string; authorId: string; authorName: string; authorAvatar: string; title: string; body: string;
@@ -57,7 +69,8 @@ export function isAnthologyArticle(v: unknown): v is AnthologyArticle {
     (v.sourceManuscript === undefined || record(v.sourceManuscript) && ['id', 'title', 'authorName'].every(k => typeof (v.sourceManuscript as Record<string, unknown>)[k] === 'string')) &&
     (v.discussion === undefined || Array.isArray(v.discussion) && v.discussion.every(d => record(d) &&
       ['id', 'userName', 'userAvatar', 'body', 'createdAt'].every(k => typeof d[k] === 'string') &&
-      (d.reply === undefined || record(d.reply) && ['body', 'authorName', 'createdAt'].every(k => typeof (d.reply as Record<string, unknown>)[k] === 'string'))));
+      (d.reply === undefined || record(d.reply) && ['body', 'authorName', 'createdAt'].every(k => typeof (d.reply as Record<string, unknown>)[k] === 'string')) &&
+      (d.turns === undefined || Array.isArray(d.turns) && d.turns.every(t => record(t) && ['id', 'name', 'avatarUrl', 'body', 'createdAt'].every(k => typeof t[k] === 'string') && ['user', 'author'].includes(String(t.speaker))) && new Set(d.turns.map(t => t.id)).size === d.turns.length)));
 }
 export function readAnthologyArticles(): AnthologyArticle[] {
   const raw = readStorageString(ANTHOLOGY_KEY);
@@ -106,8 +119,20 @@ export function saveAnthologyDiscussionReply(original: AnthologyArticle, discuss
   const articles = readAnthologyArticles(), article = articles.find(a => a.id === original.id);
   const previous = original.discussion?.find(d => d.id === discussionId), current = article?.discussion?.find(d => d.id === discussionId);
   if (!article || article.body !== original.body || article.title !== original.title || article.authorId !== original.authorId ||
-    !previous || !current || current.body !== previous.body || current.reply) throw new Error('文章或回复已变动，本次作者回应未覆盖现有内容。');
-  writeStoredValue(ANTHOLOGY_KEY, articles.map(a => a.id === article.id ? { ...a, discussion: a.discussion!.map(d => d.id === discussionId ? { ...d, reply } : d) } : a));
+    !previous || !current || JSON.stringify(article.discussion) !== JSON.stringify(original.discussion) || anthologyDiscussionTurns(current).at(-1)?.speaker !== 'user') throw new Error('文章或回复已变动，本次作者回应未覆盖现有内容。');
+  const updated = current.reply ? { ...current, turns: [...current.turns ?? [], { id: crypto.randomUUID(), speaker: 'author' as const, name: reply.authorName, avatarUrl: article.authorAvatar, body: reply.body, createdAt: reply.createdAt }] } : { ...current, reply };
+  writeStoredValue(ANTHOLOGY_KEY, articles.map(a => a.id === article.id ? { ...a, discussion: a.discussion!.map(d => d.id === discussionId ? updated : d) } : a));
+}
+export function addAnthologyDiscussionFollowUp(articleId: string, discussionId: string, body: string): AnthologyDiscussionTurn {
+  const articles = readAnthologyArticles(), article = articles.find(a => a.id === articleId);
+  const discussion = article?.discussion?.find(d => d.id === discussionId);
+  if (!article || isUserManuscript(article) || !discussion) throw new Error('这段讨论已不存在。');
+  if (anthologyDiscussionTurns(discussion).at(-1)?.speaker !== 'author') throw new Error('你的上一条回复已保留，可以先请作者回应。');
+  if (!body.trim() || body.trim().length > 8000) throw new Error('回复请填写 1～8000 字。');
+  const user = readAnthologyUser();
+  const turn: AnthologyDiscussionTurn = { id: crypto.randomUUID(), speaker: 'user', name: user.name, avatarUrl: user.avatarUrl, body: body.trim(), createdAt: new Date().toISOString() };
+  writeStoredValue(ANTHOLOGY_KEY, articles.map(a => a.id === articleId ? { ...a, discussion: a.discussion!.map(d => d.id === discussionId ? { ...d, turns: [...d.turns ?? [], turn] } : d) } : a));
+  return turn;
 }
 export function createAnthologyManuscript(): AnthologyArticle {
   const user = readAnthologyUser(), now = new Date().toISOString();

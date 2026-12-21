@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { beforeEach, afterEach, mock, test } from 'node:test';
 import { clearDbStorage } from './dbStorage';
 import { readStorageString, writeStoredValue } from './localStorage';
-import { ANTHOLOGY_KEY, ANTHOLOGY_DRAFT_KEY, ANTHOLOGY_GENRES, ANTHOLOGY_STYLES, addAnthologyDiscussion, createAnthologyManuscript, defaultAnthologyDraft, isUserManuscript, readAnthologyDraft, readAnthologyArticles, saveAnthologyArticle, saveGeneratedAnthologyArticle, favoriteAnthologyArticle, deleteAnthologyArticle, anthologyExportText, type AnthologyArticle } from './anthology';
+import { ANTHOLOGY_KEY, ANTHOLOGY_DRAFT_KEY, ANTHOLOGY_GENRES, ANTHOLOGY_STYLES, addAnthologyDiscussion, addAnthologyDiscussionFollowUp, anthologyDiscussionTurns, createAnthologyManuscript, defaultAnthologyDraft, isUserManuscript, readAnthologyDraft, readAnthologyArticles, saveAnthologyArticle, saveGeneratedAnthologyArticle, favoriteAnthologyArticle, deleteAnthologyArticle, anthologyExportText, type AnthologyArticle } from './anthology';
 import { anthologyWritingGuidance } from './anthologyPrompts';
 import { anthologyContext, generateAnthologyArticle, replyToAnthologyDiscussion, shareAnthologyArticle } from './anthologyGeneration';
 import { buildPrompt, toMessageContent } from './buildPrompt';
@@ -218,4 +218,54 @@ test('failed, stopped and stale discussion replies retain the user comment witho
   });
   await assert.rejects(replyToAnthologyDiscussion('article', comment.id, new AbortController().signal), /已变动/);
   assert.equal(readAnthologyArticles()[0].discussion![0].reply, undefined);
+});
+
+test('discussion continues for multiple rounds with the complete article and all threads, without truncating to twelve comments', async () => {
+  const original = saveAnthologyArticle(manuscript());
+  const comment = addAnthologyDiscussion(original.id, 'FIRST_READER_COMMENT');
+  const requests: any[] = [];
+  mock.method(globalThis, 'fetch', async (_url: unknown, init?: RequestInit) => {
+    const request = JSON.parse(String(init?.body));
+    assert(!Object.hasOwn(request, 'max_tokens'));
+    requests.push(JSON.parse(request.messages[1].content));
+    return Response.json({ choices: [{ message: { content: JSON.stringify({ body: `AUTHOR_RESPONSE_${requests.length}` }) } }] });
+  });
+  await replyToAnthologyDiscussion(original.id, comment.id, new AbortController().signal);
+  for (let i = 0; i < 15; i++) addAnthologyDiscussion(original.id, `OTHER_THREAD_${i}`);
+  addAnthologyDiscussionFollowUp(original.id, comment.id, 'FOLLOW_UP_ONE');
+  await replyToAnthologyDiscussion(original.id, comment.id, new AbortController().signal);
+  assert.equal(requests[1].article.body, original.body);
+  assert.equal(requests[1].previousDiscussion.length, 15);
+  assert.equal(requests[1].previousDiscussion[0].turns[0].body, 'OTHER_THREAD_0');
+  assert.deepEqual(requests[1].currentThread.map((t: any) => [t.speaker, t.body]), [['user', 'FIRST_READER_COMMENT'], ['author', 'AUTHOR_RESPONSE_1'], ['user', 'FOLLOW_UP_ONE']]);
+  assert.equal(requests[1].currentDiscussion.body, 'FOLLOW_UP_ONE');
+  addAnthologyDiscussionFollowUp(original.id, comment.id, 'FOLLOW_UP_TWO');
+  await replyToAnthologyDiscussion(original.id, comment.id, new AbortController().signal);
+  const saved = readAnthologyArticles()[0].discussion!.find(d => d.id === comment.id)!;
+  assert.deepEqual(anthologyDiscussionTurns(saved).map(t => t.body), ['FIRST_READER_COMMENT', 'AUTHOR_RESPONSE_1', 'FOLLOW_UP_ONE', 'AUTHOR_RESPONSE_2', 'FOLLOW_UP_TWO', 'AUTHOR_RESPONSE_3']);
+  assert.equal(requests[2].currentThread.length, 5);
+  assert.equal(saved.reply!.body, 'AUTHOR_RESPONSE_1');
+});
+
+test('failed follow-up replies are retryable and stale full-thread context cannot overwrite newer discussion', async () => {
+  const original = saveAnthologyArticle(manuscript());
+  const comment = addAnthologyDiscussion(original.id, 'FIRST');
+  const fetchMock = mock.method(globalThis, 'fetch', async () => Response.json({ choices: [{ message: { content: '{"body":"FIRST_AUTHOR_REPLY"}' } }] }));
+  await replyToAnthologyDiscussion(original.id, comment.id, new AbortController().signal);
+  addAnthologyDiscussionFollowUp(original.id, comment.id, 'FOLLOW_UP_TO_KEEP');
+  fetchMock.mock.mockImplementation(async () => Response.json({ choices: [{ message: { content: '{}' } }] }));
+  await assert.rejects(replyToAnthologyDiscussion(original.id, comment.id, new AbortController().signal), /完整回应/);
+  assert.equal(readAnthologyArticles()[0].discussion![0].turns!.length, 1);
+  assert.throws(() => addAnthologyDiscussionFollowUp(original.id, comment.id, 'DUPLICATE'), /上一条回复已保留/);
+  fetchMock.mock.mockImplementation(async () => {
+    addAnthologyDiscussion(original.id, 'A_NEW_THREAD_DURING_REQUEST');
+    return Response.json({ choices: [{ message: { content: '{"body":"STALE_REPLY"}' } }] });
+  });
+  await assert.rejects(replyToAnthologyDiscussion(original.id, comment.id, new AbortController().signal), /已变动/);
+  assert.equal(readAnthologyArticles()[0].discussion![0].turns!.length, 1);
+  fetchMock.mock.mockImplementation(async () => Response.json({ choices: [{ message: { content: '{"body":"RETRIED_REPLY"}' } }] }));
+  await replyToAnthologyDiscussion(original.id, comment.id, new AbortController().signal);
+  const turns = anthologyDiscussionTurns(readAnthologyArticles()[0].discussion![0]);
+  assert.equal(turns.at(-1)?.body, 'RETRIED_REPLY');
+  assert.equal(turns[1].body, 'FIRST_AUTHOR_REPLY');
 });

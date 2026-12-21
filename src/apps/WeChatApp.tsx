@@ -1,4 +1,5 @@
 import { chatReplyPacing, CHAT_THOUGHT_STYLE, GROUP_TURN_TAKING } from '../utils/chatReplyPacing';
+import { CHRISTMAS_CONTEXT_CHANGE } from '../utils/christmasContext';
 import { buildChatRegexPrompt } from '../utils/chatRegex';
 import { WeChatHistorySearch } from '../components/WeChatHistorySearch';
 import { ImagePromptPresets } from '../components/ImagePromptPresets';
@@ -98,6 +99,7 @@ import { WeChatReadingApp } from '../components/WeChatReadingApp';
 import { UnoGame } from '../components/UnoGame';
 import { GuessWordGame } from '../components/GuessWordGame';
 import { QnaGame, QnaGameSpotlight } from '../components/QnaGame';
+import { buildQnaShareContext } from '../utils/qnaGame';
 import type { SipRequest } from '../utils/littleSip';
 import { DIVINATION_RESPONSE_STYLE } from '../utils/divination';
 import { tarotContext, tarotShareText, tarotSpread } from '../utils/tarot';
@@ -953,6 +955,11 @@ export const WeChatApp: React.FC<WeChatAppProps> = ({
     setCharacterNpcs(readCharacterNpcs());
     setPersonaCollection(readSetting(SETTINGS_KEYS.personas, DEFAULT_PERSONAS, isPersonaCollection));
   }, [isVisible, activityPage]);
+  useEffect(() => {
+    const refresh = () => setChats(readStoredValue(CHATS_STORAGE_KEY, [], isChatList));
+    window.addEventListener(CHRISTMAS_CONTEXT_CHANGE, refresh);
+    return () => window.removeEventListener(CHRISTMAS_CONTEXT_CHANGE, refresh);
+  }, []);
 
   useEffect(() => {
     const refreshBlockedInteractions = () => {
@@ -4514,6 +4521,14 @@ export const WeChatApp: React.FC<WeChatAppProps> = ({
                   </div>
                 );
                 if (message.kind === 'context-note') {
+                  if (message.source === 'christmas-gift') return (
+                    <div key={message.id} className="yy-chat-system-notice py-1.5 text-center">
+                      {richMenu}
+                      <button type="button" onClick={() => handleMessageTap(message.id)} {...messagePress(message.id)}
+                        className="max-w-[88%] px-2 text-[10px] leading-relaxed text-slate-400">圣诞记忆已同步</button>
+                      {editor}
+                    </div>
+                  );
                   if (message.source === 'phone-inspection') return (
                     <div key={message.id} className="yy-chat-system-notice py-1.5 text-center">
                       {richMenu}
@@ -6283,6 +6298,7 @@ export const WeChatApp: React.FC<WeChatAppProps> = ({
                     title: result.title,
                     source: '微信游戏 · 相性问答',
                     content: result.detail,
+                    aiContext: buildQnaShareContext(result.record, charId),
                     text: result.detail,
                     createdAt: new Date().toISOString(),
                   });
@@ -6847,6 +6863,10 @@ export const WeChatApp: React.FC<WeChatAppProps> = ({
                 <X className="h-4 w-4" />
               </button>
             </header>
+            <section aria-label="聊天层数" className="rounded-2xl border border-slate-100 bg-slate-50/80 px-3 py-2.5">
+              <div className="flex items-center justify-between gap-3"><span className="text-xs text-slate-600">聊天层数</span><span className="text-sm font-semibold tabular-nums text-[#2C4A5C]">{(chats.find(chat => chat.id === chatSettingsDraft.id)?.messages.filter(isVisibleChatMessage).length ?? 0).toLocaleString()} 层</span></div>
+              <p className="mt-1 text-[10px] leading-relaxed text-slate-400">当前存档每条可见记录计 1 层，不含其他存档和静默上下文。</p>
+            </section>
             <section style={{ order: 6 }} className="space-y-2 rounded-2xl border border-sky-100 bg-sky-50/60 p-3">
               <label className="flex items-center justify-between gap-3 text-xs text-slate-600">允许角色撤回消息<input type="checkbox" aria-label="允许角色撤回消息" checked={chatSettingsDraft.allowCharacterRecall === true} onChange={event => setChatSettingsDraft({ ...chatSettingsDraft, allowCharacterRecall: event.target.checked })}/></label>
               <p className="text-[10px] text-slate-400">角色可按情境撤回自己的普通消息。撤回提示可点击查看原内容。</p>

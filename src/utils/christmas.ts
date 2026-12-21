@@ -1,5 +1,5 @@
 import { readStoredValue } from './localStorage';
-import { activePersonaRecordSpace, setStorageItemsAtomically } from './dbStorage';
+import { activePersonaRecordSpace, initializeDbStorage, setStorageItemsAtomically } from './dbStorage';
 import { readBirthdayCharacters } from './birthday';
 import { readAnthologyUser } from './anthologyUser';
 import { requestConfiguredAiText } from './aiApi';
@@ -10,12 +10,14 @@ import { getWorldBookEntriesForContacts } from './worldBookPrompt';
 import { CABIN_PROMPT, isCabinContent, type CabinContent } from './christmasCabin';
 import { CHRISTMAS_LETTER_PROMPT } from './christmasLetterPrompt';
 import { getChatRelationContexts } from './chatContext';
+import { CHRISTMAS_CONTEXT_CHANGE, christmasContextUpdate, removeChristmasContextUpdate } from './christmasContext';
 
 export const CHRISTMAS_CHANGE = 'yyphone:christmas-change';
 export const CHRISTMAS_OPEN = 'yyphone:christmas-open';
 export const CHRISTMAS_KEY = 'yyphone:christmas-years';
 export const CHRISTMAS_SETTINGS = 'yyphone:christmas-settings';
 export const CHRISTMAS_REWARD = 'yyphone:christmas-reward';
+export const CHRISTMAS_REVISION = 'yyphone:christmas-generation-revision';
 export interface ChristmasWish { text: string; characterId: string }
 export interface ChristmasGift { name: string; description: string; blessing: string; characterName: string; cabin?: CabinContent }
 export interface ChristmasYear { wish?: ChristmasWish; gift?: ChristmasGift; eveSeen?: boolean; giftSeen?: boolean }
@@ -30,11 +32,24 @@ export const canChooseChristmasTheme = () => false;
 export async function setChristmasEnabled(enabled: boolean) { await setStorageItemsAtomically({ [CHRISTMAS_SETTINGS]: enabled }); notify(); }
 function notify() { window.dispatchEvent(new Event(CHRISTMAS_CHANGE)); }
 let writes: Promise<unknown> = Promise.resolve();
+function enqueue(work: () => Promise<void>) {
+  const next = writes.then(work, work); writes = next.catch(() => {}); return next;
+}
 export function updateChristmasYear(year: number, patch: Partial<ChristmasYear>, guard?: () => void) {
   const space = activePersonaRecordSpace();
   const work = async () => { if (space !== activePersonaRecordSpace()) throw new Error('人设已切换，本次内容未保存。'); guard?.(); const all = readChristmasYears(); await setStorageItemsAtomically({ [CHRISTMAS_KEY]: { ...all, [year]: { ...all[year], ...patch } } }); notify(); };
-  const next = writes.then(work, work); writes = next.catch(() => {}); return next;
+  return enqueue(work);
 }
+export function resetChristmasContent() {
+  const space = activePersonaRecordSpace();
+  return enqueue(async () => {
+    await initializeDbStorage();
+    if (space !== activePersonaRecordSpace()) throw new Error('人设已切换，未重置圣诞内容。');
+    await setStorageItemsAtomically({ [CHRISTMAS_KEY]: {}, [CHRISTMAS_REVISION]: crypto.randomUUID(), ...removeChristmasContextUpdate() });
+    notify(); window.dispatchEvent(new Event(CHRISTMAS_CONTEXT_CHANGE));
+  });
+}
+const revision = () => readStoredValue(CHRISTMAS_REVISION, '', (v): v is string => typeof v === 'string');
 export async function saveChristmasWish(year: number, wish: ChristmasWish, now = new Date()) {
   if (readChristmasYears()[year]?.gift) throw new Error('今年的礼物已经准备好了，愿望不能再修改。');
   if (!wish.text.trim() || wish.text.length > 3000 || !readBirthdayCharacters().some(c => c.id === wish.characterId)) throw new Error('请写下愿望，并选择一位角色。');
@@ -54,6 +69,7 @@ export async function prepareChristmasGift(year: number, signal: AbortSignal) {
   signal.throwIfAborted();
   const original = readChristmasYears()[year];
   if (original?.gift) return original.gift;
+  const generationRevision = revision();
   const wish = original?.wish, character = readBirthdayCharacters().find(c => c.id === wish?.characterId);
   if (!wish || !character) throw new Error('还没有寄出愿望，或这位角色已不在通讯录中。');
   const unchanged = guardMemoryArchive(character.id), fingerprint = JSON.stringify(wish), user = readAnthologyUser(), space = activePersonaRecordSpace();
@@ -71,7 +87,15 @@ export async function prepareChristmasGift(year: number, signal: AbortSignal) {
   const parsed = parseAiJson(raw);
   const gift = obj(parsed) ? { ...parsed, characterName: character.name } : null;
   if (!isChristmasGift(gift) || !isCabinContent(gift.cabin)) throw new Error('小屋的内容还没有准备完整，请重试。');
-  const validate = () => { signal.throwIfAborted(); unchanged(); if (space !== activePersonaRecordSpace() || readAnthologyUser().id !== user.id || JSON.stringify(readChristmasYears()[year]?.wish) !== fingerprint || !readBirthdayCharacters().some(c => c.id === character.id && c.persona === character.persona)) throw new Error('愿望、人设或角色已变化，请重新准备。'); };
+  const validate = () => { signal.throwIfAborted(); unchanged(); if (generationRevision !== revision() || space !== activePersonaRecordSpace() || readAnthologyUser().id !== user.id || JSON.stringify(readChristmasYears()[year]?.wish) !== fingerprint || !readBirthdayCharacters().some(c => c.id === character.id && c.persona === character.persona)) throw new Error('愿望、人设或角色已变化，请重新准备。'); };
   validate();
-  await updateChristmasYear(year, { gift }, validate); return gift;
+  let savedGift = gift;
+  await enqueue(async () => {
+    await initializeDbStorage(); validate();
+    const all = readChristmasYears();
+    if (all[year]?.gift) { savedGift = all[year].gift!; return; }
+    await setStorageItemsAtomically({ [CHRISTMAS_KEY]: { ...all, [year]: { ...all[year], gift } }, ...christmasContextUpdate(year, wish, gift) });
+    notify(); window.dispatchEvent(new Event(CHRISTMAS_CONTEXT_CHANGE));
+  });
+  return savedGift;
 }

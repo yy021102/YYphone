@@ -71,7 +71,7 @@ test('a single message sent two hours ago is dated even without any other histor
   assert.match(timeContext(prompt({ historyLimit: 0 })), /原始发送时间】.*13:22，距现在2 小时/);
 });
 
-test('the latest input counts as a real message, not two hours of silence since earlier history', async () => {
+test('fresh input has no waiting delay, while its preceding conversation gap remains explicit', async () => {
   await storeMessages([
     message('old', '下午要出门', '2026-11-03T13:22:00+08:00'),
     message('new', '我现在到家了', now.toISOString()),
@@ -79,6 +79,7 @@ test('the latest input counts as a real message, not two hours of silence since 
   const context = timeContext(prompt({ currentInput: '我现在到家了' }));
   assert.match(context, /原始发送时间】.*15:22/);
   assert.doesNotMatch(context, /距离上一条聊天消息已过去|久未联系可以/);
+  assert.match(context, /【本轮留言前的聊天间隔】.*13:22.*15:22.*2 小时/);
 });
 
 test('generating again does not retimestamp old user input or disregard a newer character reply', async () => {
@@ -89,6 +90,7 @@ test('generating again does not retimestamp old user input or disregard a newer 
   const result = prompt({ currentInput: '我去吃饭了', structuredHistory: true });
   assert.match(timeContext(result), /原始发送时间】.*13:22，距现在2 小时/);
   assert.doesNotMatch(timeContext(result), /距离上一条聊天消息已过去/);
+  assert.doesNotMatch(timeContext(result), /【本轮留言前的聊天间隔】|【跨日变化】/);
   const replyIndex = result.findIndex(item => item.role === 'assistant');
   assert.match(result[replyIndex - 1].content, /【消息发送时间】.*15:21/);
   assert.deepEqual(JSON.parse(result[replyIndex].content), { speakerId: 'a', reply: ['好，回来再聊'] });
@@ -114,7 +116,7 @@ test('turning time awareness off removes timestamps, time intervals and current-
     message('new', '现在的消息', now.toISOString()),
   ]);
   const result = prompt({ timeAwarenessEnabled: false });
-  assert.doesNotMatch(result.map(item => item.content).join('\n'), /【消息发送时间】|【末尾玩家消息的原始发送时间】|【当前时间】|时间流逝|【按发送时间理解留言】/);
+  assert.doesNotMatch(result.map(item => item.content).join('\n'), /【消息发送时间】|【末尾玩家消息的原始发送时间】|【当前时间】|时间流逝|【按发送时间理解留言】|【本轮留言前的聊天间隔】|【跨日变化】|【活动状态随时间更新】/);
   assert.equal(result.at(-1)?.content, '现在的消息');
 });
 
@@ -159,4 +161,85 @@ test('private context notes and hidden narration do not reset the last real conv
   assert.match(timeContext(result), /距离上一条聊天消息已过去2 小时/);
   assert.doesNotMatch(result.map(item => item.content).join('\n'), /不应作为聊天的新消息/);
   assert.equal(result.filter(item => item.content.startsWith('【消息发送时间】')).length, 0);
+});
+
+test('goodnight followed by a morning message exposes the overnight break even with history hidden', async () => {
+  mock.timers.setTime(new Date('2026-11-03T08:05:00+08:00').getTime());
+  await storeMessages([
+    message('night', '晚安，我去睡了', '2026-11-02T23:00:00+08:00'),
+    message('night-reply', '晚安', '2026-11-02T23:05:00+08:00', 'a'),
+    message('morning', '今天想出去逛逛', '2026-11-03T08:05:00+08:00'),
+  ]);
+  for (const structuredHistory of [false, true]) {
+    const result = prompt({ structuredHistory, historyLimit: 0 });
+    const context = timeContext(result);
+    assert.match(context, /【本轮留言前的聊天间隔】.*23:05.*08:05.*9 小时/);
+    assert.match(context, /【跨日变化】.*次日/);
+    assert.match(context, /【末尾玩家消息的原始发送时间】.*08:05/);
+    assert.doesNotMatch(context, /距离上一条聊天消息已过去/);
+    assert.equal(result.at(-1)?.content, '今天想出去逛逛');
+  }
+});
+
+test('an unanswered goodnight and a burst of morning messages retain the overnight boundary', async () => {
+  mock.timers.setTime(new Date('2026-11-03T08:07:00+08:00').getTime());
+  await storeMessages([
+    message('night', '晚安', '2026-11-02T23:00:00+08:00'),
+    message('morning-one', '今天想出去逛逛', '2026-11-03T08:05:00+08:00'),
+    message('morning-two', '带上那件外套吧', '2026-11-03T08:06:00+08:00'),
+    message('morning-three', '你觉得呢', '2026-11-03T08:07:00+08:00'),
+  ]);
+  const context = timeContext(prompt());
+  assert.match(context, /【本轮留言前的聊天间隔】.*23:00.*08:05.*9 小时 5 分钟/);
+  assert.match(context, /【跨日变化】.*次日/);
+  assert.match(context, /【末尾玩家消息的原始发送时间】.*08:07/);
+});
+
+test('same-date sleep retains an eight-hour break without fabricating a calendar change', async () => {
+  mock.timers.setTime(new Date('2026-11-03T09:00:00+08:00').getTime());
+  await storeMessages([
+    message('night', '睡啦', '2026-11-03T01:00:00+08:00'),
+    message('morning', '想吃面包', '2026-11-03T09:00:00+08:00'),
+  ]);
+  const context = timeContext(prompt());
+  assert.match(context, /【本轮留言前的聊天间隔】.*8 小时/);
+  assert.doesNotMatch(context, /【跨日变化】/);
+});
+
+test('crossing midnight by minutes is distinct from an overnight absence, using the selected timezone', async () => {
+  mock.timers.setTime(new Date('2026-11-03T00:02:00+08:00').getTime());
+  await storeMessages([
+    message('night', '晚安', '2026-11-02T23:59:00+08:00'),
+    message('awake', '等一下，还没睡', '2026-11-03T00:02:00+08:00'),
+  ]);
+  const shanghai = timeContext(prompt());
+  assert.match(shanghai, /【本轮留言前的聊天间隔】.*3 分钟/);
+  assert.match(shanghai, /【跨日变化】.*次日/);
+  assert.match(shanghai, /只跨零点几分钟不等于已经睡过一觉/);
+  const losAngeles = timeContext(prompt({ timeZone: 'America/Los_Angeles' }));
+  assert.doesNotMatch(losAngeles, /【跨日变化】/);
+});
+
+test('mounted chats, hidden messages and context updates cannot erase an overnight return', async () => {
+  mock.timers.setTime(new Date('2026-11-03T08:05:00+08:00').getTime());
+  await setStorageItemsAtomically({ 'yyphone:wechat-chats': [
+    { ...conversation([
+      message('night', '晚安', '2026-11-02T23:05:00+08:00', 'a'),
+      { ...message('hidden', '后台内容', '2026-11-03T08:04:00+08:00', 'a'), hidden: true },
+      { ...message('thought', 'PRIVATE_THOUGHT', '2026-11-03T08:04:00+08:00', 'a'), kind: 'thought' },
+      { ...message('context', '圣诞记忆已同步', '2026-11-03T08:04:00+08:00', 'narrator'), kind: 'context-note', source: 'christmas-gift' },
+      message('morning', '看看今天的天气', '2026-11-03T08:05:00+08:00'),
+    ]), attachHistory: true, attachedHistoryChatIds: ['other'] },
+    { ...conversation([message('mounted', '其他聊天', '2026-11-03T08:04:00+08:00', 'a')]), id: 'other', type: 'group' },
+  ] });
+  assert.match(timeContext(prompt()), /【本轮留言前的聊天间隔】.*23:05.*08:05.*9 小时/);
+});
+
+test('unknown prior times and synthetic task inputs do not acquire a return interval', async () => {
+  await storeMessages([
+    message('unknown', '晚安', 'invalid', 'a'),
+    message('new', '今天想吃面包', now.toISOString()),
+  ]);
+  assert.doesNotMatch(timeContext(prompt()), /【本轮留言前的聊天间隔】|【跨日变化】/);
+  assert.doesNotMatch(timeContext(prompt({ currentInput: '一条独立的后台任务' })), /【本轮留言前的聊天间隔】|【跨日变化】/);
 });

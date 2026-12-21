@@ -20,7 +20,7 @@ type Props = {
   userAvatarUrl?: string;
   onAnswer: (input: QnaAnswerInput) => Promise<unknown>;
   onGenerateBank: (input: QnaGenerateInput) => Promise<unknown>;
-  onShare: (result: { id: string; title: string; detail: string }, recipients: string[]) => void;
+  onShare: (result: { id: string; title: string; detail: string; record: QnaRecord }, recipients: string[]) => void;
 };
 type View =
   | { name: 'home' }
@@ -243,7 +243,7 @@ export function QnaGame({ people, shareTargets, userName, userAvatarUrl, onAnswe
           record={record} userAvatarUrl={userAvatarUrl} shareTargets={shareTargets} onBack={home}
           onRetry={person => void generateFor(record.id, person)}
           onAgain={() => setView({ name: 'start', bank: bankOfRecord(record) })}
-          onShare={recipients => { onShare({ id: `qna-${record.id}`, title: `${record.bankTitle} · 问答结果`, detail: buildShareText(record) }, recipients); flash('结果卡片已转发'); }}
+          onShare={recipients => { onShare({ id: `qna-${record.id}`, title: `${record.bankTitle} · 问答结果`, detail: buildShareText(record), record }, recipients); flash('结果卡片已转发'); }}
         /></>
       );
     }
