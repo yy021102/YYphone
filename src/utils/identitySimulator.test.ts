@@ -3,7 +3,7 @@ import { afterEach, beforeEach, mock, test } from 'node:test';
 import { activePersonaRecordSpace, clearDbStorage } from './dbStorage';
 import { writeStoredValue } from './localStorage';
 import { isPersonaRecordKey } from './personaStorage';
-import { createIdentityProfile, deleteIdentitySession, IDENTITY_KEY, identityChatPrompt, identityModePrompt, isIdentityProfile, isIdentitySessions, readIdentitySessions, replyToIdentity, saveIdentitySession, type IdentitySession } from './identitySimulator';
+import { createIdentityProfile, deleteIdentitySession, IDENTITY_ARCHIVE_PRIORITY, IDENTITY_KEY, identityChatPrompt, identityModePrompt, isIdentityProfile, isIdentitySessions, readIdentitySessions, replyToIdentity, saveIdentityArchive, saveIdentitySession, type IdentitySession } from './identitySimulator';
 import { CHAT_COMMUNICATION_RULES, WECHAT_REMOTE_SCENE_RULES, WECHAT_TEXT_STYLE_RULES } from './chatCommunication';
 import { requestConfiguredAiText } from './aiApi';
 import { getAutomaticWorldBookIdsForContacts } from './worldBookPrompt';
@@ -138,4 +138,44 @@ test('settings and per-message modes persist, and legacy AU archives remain read
   assert(updatedAt); assert.deepEqual(stored,updated);
   assert(!isIdentitySessions([{...updated,mode:'wrong'}]));
   assert(!isIdentitySessions([{...updated,worldBookIds:[42]}]));
+});
+
+test('editing an AU archive preserves its history, summaries, settings, draft and other worlds', async () => {
+  const space = activePersonaRecordSpace();
+  const original: IdentitySession = {...session(),draft:'未发送的信',worldBookIds:['book'],summaries:[{id:'summary',startLayer:1,endLayer:100,content:'已发生的经历',createdAt:'2026-12-23'}]};
+  await saveIdentitySession(original,space);await saveIdentitySession({...session(),id:'other'},space);
+  const edited = await saveIdentityArchive(original.id,{...setup,title:' 新名字 '},{...profile,characterBackground:' 已编辑的本世界身份 '},space);
+  assert.equal(edited.setup.title,'新名字');assert.equal(edited.profile.characterBackground,'已编辑的本世界身份');
+  assert.deepEqual(edited.messages,original.messages);assert.deepEqual(edited.summaries,original.summaries);assert.deepEqual(edited.worldBookIds,['book']);assert.equal(edited.draft,original.draft);
+  assert.equal(readIdentitySessions().find(s=>s.id==='other')?.profile.characterBackground,profile.characterBackground);
+  await assert.rejects(saveIdentityArchive(original.id,setup,{...profile,core:'  '},space),/填写完整/);
+  await assert.rejects(saveIdentityArchive('missing',setup,profile,space),/已不存在/);
+});
+
+test('every round sends the latest saved full archive, current persona reference, selected lore and active mode rules', async () => {
+  const space=activePersonaRecordSpace(),stale:IdentitySession={...session(),cast:{...cast,characterId:'a'},worldBookIds:['book'],mode:'offline',offlinePresetId:'long'};
+  await saveIdentitySession(stale,space);
+  writeStoredValue('pocketos:wechat-contacts',[{id:'a',name:'林渡',persona:'CURRENT_PERSONA_REFERENCE',worldBooks:[]}]);
+  writeStoredValue('yyphone:world-books',[{id:'book',name:'绑定世界书',entries:[{id:'e',title:'条目',content:'BOUND_LORE_EVERY_ROUND',depth:'front'}]}]);
+  writeStoredValue('yyphone:offline-presets',[{id:'long',name:'长篇',targetWords:1800,temperature:0.7,entries:[{id:'style',title:'文风',content:'SELECTED_PRESET_EVERY_ROUND',enabled:true}]}]);
+  const editedProfile={...profile,core:'EDITED_CORE',characterBackground:'EDITED_CHARACTER',playerBackground:'EDITED_PLAYER',relationship:'EDITED_RELATION',opening:'EDITED_OPENING'};
+  await saveIdentityArchive(stale.id,{...setup,world:'EDITED_WORLD'},editedProfile,space);let calls=0;
+  mock.method(globalThis,'fetch',async(_url:unknown,init:RequestInit)=>{
+    const body=JSON.parse(String(init.body)),system=body.messages[0].content;calls++;
+    assert(system.includes(IDENTITY_ARCHIVE_PRIORITY));assert(system.includes('这是另一个世界'));assert(system.includes('CURRENT_PERSONA_REFERENCE'));assert(system.includes('BOUND_LORE_EVERY_ROUND'));
+    for(const value of Object.values(editedProfile))assert(system.includes(value));assert(system.includes('EDITED_WORLD'));
+    if(calls===1)assert(system.includes('SELECTED_PRESET_EVERY_ROUND'));
+    else {assert(system.includes('当前模式：线上对话'));assert(!system.includes('SELECTED_PRESET_EVERY_ROUND'));}
+    return Response.json({choices:[{message:{content:'本世界的回复'}}]});
+  });
+  await replyToIdentity(stale,'第一轮',new AbortController().signal);
+  const live=readIdentitySessions().find(s=>s.id===stale.id)!;await saveIdentitySession({...live,mode:'online'},space);
+  await replyToIdentity(stale,'第二轮',new AbortController().signal);assert.equal(calls,2);
+});
+
+test('a profile changed during generation discards the stale reply', async () => {
+  const space=activePersonaRecordSpace();await saveIdentitySession(session(),space);
+  mock.method(globalThis,'fetch',async()=>{await saveIdentityArchive(session().id,setup,{...profile,core:'新性格档案'},space);return Response.json({choices:[{message:{content:'旧档案下的回复'}}]});});
+  await assert.rejects(replyToIdentity(session(),'你好',new AbortController().signal),/身份档案已变化/);
+  assert.equal(readIdentitySessions()[0].messages.length,1);
 });

@@ -320,6 +320,7 @@ interface PomodoroCardDetails {
 
 
 interface ChatMessage {
+  speakerId?: string;
   recall?: ChatRecall;
   aiSeenBy?: string[];
   chatTranslation?: ChatTranslation;
@@ -2618,6 +2619,7 @@ export const WeChatApp: React.FC<WeChatAppProps> = ({
     const message: ChatMessage = {
       id: `message-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
       senderId: 'narrator',
+      source: 'user-narration',
       text,
       createdAt: new Date().toISOString(),
     };
@@ -3745,6 +3747,8 @@ export const WeChatApp: React.FC<WeChatAppProps> = ({
             id: `message-${replyTimestamp}-${Math.random().toString(36).slice(2, 7)}`,
             replyBatchId,
             senderId: 'narrator',
+            source: 'character-narration',
+            speakerId: partSpeakerId,
             thought: '',
             createdAt: new Date(replyTimestamp + index).toISOString(),
           };

@@ -116,7 +116,7 @@ test('turning time awareness off removes timestamps, time intervals and current-
     message('new', '现在的消息', now.toISOString()),
   ]);
   const result = prompt({ timeAwarenessEnabled: false });
-  assert.doesNotMatch(result.map(item => item.content).join('\n'), /【消息发送时间】|【末尾玩家消息的原始发送时间】|【当前时间】|时间流逝|【按发送时间理解留言】|【本轮留言前的聊天间隔】|【跨日变化】|【活动状态随时间更新】/);
+  assert.doesNotMatch(result.map(item => item.content).join('\n'), /【消息发送时间】|【末尾玩家消息的原始发送时间】|【当前时间】|（时间流逝：|【按发送时间理解留言】|【本轮留言前的聊天间隔】|【跨日变化】|【活动状态随时间更新】/);
   assert.equal(result.at(-1)?.content, '现在的消息');
 });
 
@@ -151,7 +151,7 @@ test('invalid saved dates and synthetic current inputs never acquire fabricated 
   assert.equal(result.at(-1)?.content, '后台主动联系的指令');
 });
 
-test('private context notes and hidden narration do not reset the last real conversation time', async () => {
+test('private context notes and character narration do not reset the last real conversation time', async () => {
   await storeMessages([
     message('old', '两小时前的留言', '2026-11-03T13:22:00+08:00'),
     message('hidden-narration', '不应作为聊天的新消息', now.toISOString(), 'narrator'),
@@ -159,7 +159,7 @@ test('private context notes and hidden narration do not reset the last real conv
   ]);
   const result = prompt();
   assert.match(timeContext(result), /距离上一条聊天消息已过去2 小时/);
-  assert.doesNotMatch(result.map(item => item.content).join('\n'), /不应作为聊天的新消息/);
+  assert.match(result.map(item => item.content).join('\n'), /不应作为聊天的新消息/);
   assert.equal(result.filter(item => item.content.startsWith('【消息发送时间】')).length, 0);
 });
 

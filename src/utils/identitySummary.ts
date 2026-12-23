@@ -1,7 +1,7 @@
 import { activePersonaRecordSpace } from './dbStorage';
 import { requestConfiguredAiText } from './aiApi';
 import { journalNarrativeRules } from './journalData';
-import { notifyIdentityChange, readIdentitySessions, updateIdentitySession, type IdentitySession, type IdentitySummary } from './identitySimulator';
+import { activeIdentityHistory, notifyIdentityChange, readIdentitySessions, updateIdentitySession, type IdentitySession, type IdentitySummary } from './identitySimulator';
 
 export const IDENTITY_SUMMARY_EVERY = 100;
 export function nextIdentitySummaryRange(session: IdentitySession) {
@@ -27,7 +27,7 @@ export function summarizeIdentityWorld(id: string, space = activePersonaRecordSp
         if (!session) return;
         const range = nextIdentitySummaryRange(session);
         if (!range) return;
-        const batch = session.messages.slice(range.start - 1, range.end), fingerprint = JSON.stringify(batch);
+        const batch = session.messages.slice(range.start - 1, range.end), fingerprint = JSON.stringify(activeIdentityHistory(batch));
         const setting = JSON.stringify([session.setup, session.cast, session.profile]);
         const system = [
           `你是平行世界《${session.setup.title}》的记忆整理助手。将下列第 ${range.start}—${range.end} 层记录，整理为一篇仅供这个世界回忆的流水账。`,
@@ -39,13 +39,18 @@ export function summarizeIdentityWorld(id: string, space = activePersonaRecordSp
         const content = await requestConfiguredAiText(system, `【本局身份档案】\n${JSON.stringify(session.profile)}\n\n【本段原始记录】\n${transcript}`, { includeGlobalWorldBooks: false, omitOutputLimit: true });
         if (!content.trim()) throw new Error('流水账内容为空，请重试。');
         const summary: IdentitySummary = { id: crypto.randomUUID(), startLayer: range.start, endLayer: range.end, content: content.trim(), createdAt: new Date().toISOString() };
+        let timelineChanged = false;
         const saved = await updateIdentitySession(id, space, live => {
-          if (JSON.stringify(live.messages.slice(range.start - 1, range.end)) !== fingerprint || JSON.stringify([live.setup, live.cast, live.profile]) !== setting) throw new Error('总结期间本段记录已变化，未保存旧总结。');
+          if (JSON.stringify(activeIdentityHistory(live.messages.slice(range.start - 1, range.end))) !== fingerprint || JSON.stringify([live.setup, live.cast, live.profile]) !== setting) {
+            if (live.historyRevision !== session.historyRevision) { timelineChanged = true; return live; }
+            throw new Error('总结期间本段记录已变化，未保存旧总结。');
+          }
           const summaries = live.summaries ?? [];
           if (summaries.some(s => s.startLayer === range.start && s.endLayer === range.end)) return live;
           return { ...live, summaries: [...summaries, summary].sort((a,b) => a.startLayer - b.startLayer), summaryError: '' };
         });
         if (!saved) return;
+        if (timelineChanged) continue;
       }
     } catch (e) {
       if (space === activePersonaRecordSpace()) await updateIdentitySession(id, space, live => ({ ...live, summaryError: e instanceof Error ? e.message : '流水账整理失败，请重试。' })).catch(() => {});

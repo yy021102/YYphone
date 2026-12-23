@@ -67,7 +67,7 @@ export function chatFeatureInstructions(options: ChatFeatureOptions): string {
     incomingCall
       ? '可以在合适时机主动发起一次视频来电：{"kind":"video-call","text":"视频来电"}；玩家必须自行接通，不描述为已接听或正在通话。'
       : '本轮禁止返回 video-call，不得主动拨打电话。',
-    ...(options.narratorEnabled || options.type === 'observer' ? ['本对话已开启旁白：可在 reply 中穿插 {"kind":"narration","text":"旁白内容"}，用第三人称简短描述动作、表情、神态、衣着或氛围，控制在 50 字以内，不含台词、不替玩家行动。旁白计入消息条数，通常最多 1 条，不能全是旁白。'] : []),
+    ...(options.narratorEnabled || options.type === 'observer' ? ['本对话已开启旁白：可在 reply 中穿插 {"kind":"narration","text":"旁白内容","speakerId":"实际角色ID"}，用第三人称简短描述该角色自己所在一侧的环境、动作、表情、神态、衣着或氛围，控制在 50 字以内，不含台词，不替玩家描述动作、心理或环境，不把远程双方写成同处一室。旁白计入消息条数，通常最多 1 条，不能全是旁白。玩家发来的旁白仍须按情境资料理解并承接。'] : []),
     giftRule,
     ...(options.type === 'observer' ? ['旁观群聊中 user 不在场，禁止发送给玩家的拍一拍、红包、转账或礼物。'] : []),
   ].join('\n');
