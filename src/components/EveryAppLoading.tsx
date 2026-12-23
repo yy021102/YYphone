@@ -6,6 +6,7 @@ import { PomodoroLoading } from './PomodoroLoading';
 
 type IllustratedApp = Exclude<AppId, 'wechat' | 'phone_explorer' | 'memory' | 'couple_space' | 'pomodoro'>;
 const scenes: Record<IllustratedApp, { title: string; caption: string; eyebrow: string; footer: string; art: ReactNode }> = {
+  'identity-simulator': { title: '身份模拟器', caption: '换一种身份，与你重新相遇。', eyebrow: 'ANOTHER LIFE, STILL YOU', footer: '在另一个世界，续写你们的可能', art: <g><circle cx="160" cy="160" r="85" fill="#e5deee"/><path d="M120 230V125a40 40 0 0 1 80 0v105" fill="#fff8ee" stroke="#c7b7d6" strokeWidth="3"/><circle cx="160" cy="146" r="19" fill="#dacbdc"/><path d="M132 202q0-40 28-40t28 40" fill="#c1b5d0"/></g> },
   nurture: { title: '掌心养成', caption: '在他的掌心，慢慢长大。', eyebrow: 'POCKET OF YOU', footer: '每一份陪伴，都被好好收藏', art: <g><circle cx="160" cy="160" r="80" fill="#efdee8"/><path d="M160 205C60 145 120 90 160 140c40-50 100 5 0 65" fill="#c5a1b3"/></g> },
   anthology: {
     title: '文集', caption: '给一个念头，留一页纸。', eyebrow: 'THE COLLECTED PAGES', footer: '一些观察，一些尚未说完的想法',

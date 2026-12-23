@@ -153,7 +153,7 @@ export const JournalPanel: React.FC<PanelProps> = ({ charId, charName, flash }) 
       <div className={`${cardClass} space-y-2.5 p-3.5`}>
         <p className="text-sm font-bold text-[#4A5A6A]">{charName}的流水账</p>
         <p className="text-[10px] leading-relaxed text-slate-400">
-          按聊天条数把相处经历一篇篇记下来，越老的越压缩，总量不会无限变长。注入提示词时，只带「不在最近原文窗口里」的部分，不和原文重复。
+          按聊天条数记录相处经历。每出现下一组的第一篇阶段回顾，就把前面完整的三篇合为一篇「合并回顾」，按重要事件的日期范围整理。原篇保留在已合并记录中；注入时只带最近原文窗口之外的回顾。
         </p>
         <p className="text-[11px] text-slate-500">待整理的新消息 {pending} 条</p>
         <div className="flex flex-wrap gap-1.5">

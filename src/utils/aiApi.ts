@@ -53,6 +53,8 @@ export const requestConfiguredAiText = async (
     json?: boolean;
     temperature?: number;
     maxTokens?: number;
+    /** Let a caller use the provider's output default, including when a preset has a limit. */
+    omitOutputLimit?: boolean;
     api?: ApiConnection;
     history?: Array<{ role: 'user' | 'assistant'; content: string }>;
     includeGlobalWorldBooks?: boolean;
@@ -69,7 +71,7 @@ export const requestConfiguredAiText = async (
   }
   const connection = textApiConfig(preset);
   const temperature = options.temperature ?? apiTemperature(preset.temperature);
-  const maxTokens = apiOutputLimit(preset.maxTokens, options.maxTokens);
+  const maxTokens = options.omitOutputLimit ? undefined : apiOutputLimit(preset.maxTokens, options.maxTokens);
   let response: Response;
   let responseText = '';
   const images = (options.imageUrls ?? []).filter(url => /^data:image\/(png|jpeg|webp);base64,/i.test(url)).slice(-4);

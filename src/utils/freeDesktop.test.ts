@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ALL_APPS } from '../data/mockData';
+import { ALL_APPS, SECOND_PAGE_APPS } from '../data/mockData';
 import { portableHomeBeauty } from './homeAppearance';
 import {
   canRemoveDesktopWidget, completeFreeDesktopLayout, defaultFreeDesktopLayout, DESKTOP_WIDGET_TEMPLATES, isFreeDesktopLayout, moveDesktopItem, newDesktopTemplate, REQUIRED_WIDGET_TYPES, WIDGET_TYPES,
@@ -38,7 +38,7 @@ test('same-page and cross-page app swaps preserve every app exactly once', () =>
   assert.ok(layout.pages[0].some(item => item.id === 'app:phone_explorer' && item.x === 0 && item.y === 4));
   layout = moveDesktopItem(layout, 'app:world_book', { zone: 'page', page: 1, x: 0, y: 0 });
   assertComplete(layout);
-  assert.ok(layout.pages[0].some(item => item.id === 'app:text-adventure'));
+  assert.ok(layout.pages[0].some(item => item.id === `app:${SECOND_PAGE_APPS[0].id}`));
   assert.ok(layout.pages[1].some(item => item.id === 'app:world_book'));
 });
 test('a full dock swaps the displaced app back into the source cell; dock ordering and dragging out preserve app identities', () => {

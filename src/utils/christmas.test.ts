@@ -10,13 +10,14 @@ const values = new Map<string,string>();
 Object.defineProperty(globalThis,'window',{configurable:true,value:{dispatchEvent:()=>true,localStorage:{getItem:(k:string)=>values.get(k)??null,setItem:(k:string,v:string)=>values.set(k,v),removeItem:(k:string)=>values.delete(k),clear:()=>values.clear(),key:(i:number)=>[...values.keys()][i]??null,get length(){return values.size}}}});
 beforeEach(async()=>{await clearDbStorage();writeStoredValue('pocketos:wechat-contacts',[{id:'a',name:'林渡',persona:'安静、独立思考',avatarUrl:'PHOTO_NOT_CONTEXT',worldBooks:[]}]);writeStoredValue('yyphone:api-presets',[{id:'api',name:'test',endpoint:'https://test.invalid/v1',apiKey:'test',model:'test'}]);});
 afterEach(()=>mock.restoreAll());
-test('Christmas opens on December 22 and saved wishes can receive gifts immediately',()=>{
+test('Christmas opens on December 24 and saved wishes can receive gifts immediately',()=>{
  assert.equal(christmasDue({},new Date(2026,11,21)),null);
- assert.deepEqual(christmasDue({},new Date(2026,11,22)),{year:2026,phase:'wish'});
+ assert.equal(christmasDue({},new Date(2026,11,23,23,59)),null);
  assert.deepEqual(christmasDue({},new Date(2026,11,24,23,59)),{year:2026,phase:'wish'});
- assert.equal(christmasDue({'2026':{eveSeen:true}},new Date(2026,11,24)),null);
- assert.deepEqual(christmasDue({'2026':{eveSeen:true,wish:{text:'愿望',characterId:'a'}}},new Date(2026,11,22)),{year:2026,phase:'gifts'});
- assert.equal(christmasDue({'2026':{giftSeen:true}},new Date(2026,11,25)),null);
+ assert.deepEqual(christmasDue({'2026':{eveSeen:true}},new Date(2026,11,24)),{year:2026,phase:'wish'});
+ assert.deepEqual(christmasDue({'2026':{eveSeen:true,wish:{text:'愿望',characterId:'a'}}},new Date(2026,11,24)),{year:2026,phase:'gifts'});
+ assert.deepEqual(christmasDue({'2026':{giftSeen:true}},new Date(2026,11,25)),{year:2026,phase:'wish'});
+ assert.equal(christmasDue({'2026':{wish:{text:'愿望',characterId:'a'},gift:{name:'礼物',description:'描述',blessing:'祝福',characterName:'林渡'}}},new Date(2026,11,25)),null);
  assert.deepEqual(christmasDue({'2026':{wish:{text:'愿望',characterId:'a'}}},new Date(2027,0,3)),{year:2026,phase:'gifts'});
  assert.deepEqual(christmasDue({'2026':{giftSeen:true}},new Date(2027,11,24)),{year:2027,phase:'wish'});
 });

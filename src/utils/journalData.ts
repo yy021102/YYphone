@@ -9,13 +9,16 @@ export const JOURNAL_ENTRIES_KEY = 'yyphone:memory-journal';
 export const GROWTH_NOTES_KEY = 'yyphone:memory-growth';
 export const JOURNAL_SETTINGS_KEY = 'yyphone:memory-journal-settings';
 
-/** 1=流水账（每 N 条消息一篇）  2=阶段回顾  3=长篇回顾 */
+export const journalNarrativeRules = (name: string, userName: string) =>
+  `用第三人称和真实姓名叙述${name}与${userName}的关键经历，不用“我”“对方”等代称混淆归属。保留线下剧情、手机内容、群聊转私信等必要来源与发言归属。优先记录新事实、关系变化、承诺和未完事项，不逐条复述聊天。`;
+
+/** 1=流水账（每 N 条消息一篇）  2=阶段回顾  3=合并回顾 */
 export type JournalLevel = 1 | 2 | 3;
 
 export const JOURNAL_LEVEL_LABEL: Record<JournalLevel, string> = {
   1: '流水账',
   2: '阶段回顾',
-  3: '长篇回顾',
+  3: '合并回顾',
 };
 
 export interface JournalEntry {
@@ -77,11 +80,12 @@ export const DEFAULT_JOURNAL_SETTINGS: JournalSettings = {
   lastError: '',
 };
 
-/** 每一层未合并的篇数上限与一次合并的篇数 */
+/** 第四篇阶段回顾出现后，合并最早三篇；合并回顾按组保留，不再递归合并。 */
 export const COMPRESSION = {
   1: { cap: 8, mergeCount: 5 },
-  2: { cap: 6, mergeCount: 4 },
-  3: { cap: 6, mergeCount: 4 },
+  2: { cap: 3, mergeCount: 3 },
+  // Terminal reviews remain independent; shared readers use the cap to select history.
+  3: { cap: Number.POSITIVE_INFINITY, mergeCount: 3 },
 } as const;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -233,7 +237,7 @@ const formatSpan = (from: string, to: string) => {
 
 /**
  * 古法流水账：只注入完全落在「原文窗口」之外的篇章，避免和最近 N 条原文重复；
- * 每层只带最近几篇，保证总量封顶。
+ * 下层只带最近几篇；合并回顾按组保留，避免遗漏久远的关键经历。
  */
 export const buildJournalInjection = (
   participantIds: string[],
@@ -242,10 +246,10 @@ export const buildJournalInjection = (
 ): string => {
   if (chatType !== 'direct' || participantIds.length !== 1) return '';
   const charId = participantIds[0];
-  const eligible = (level: JournalLevel) =>
-    unmergedOf(charId, level)
-      .filter((e) => !rawWindowStart || e.to < rawWindowStart)
-      .slice(-(COMPRESSION[level].cap + 2));
+  const eligible = (level: JournalLevel) => {
+    const entries = unmergedOf(charId, level).filter((e) => !rawWindowStart || e.to < rawWindowStart);
+    return level === 3 ? entries : entries.slice(-(COMPRESSION[level].cap + 2));
+  };
   const long = eligible(3);
   const mid = eligible(2);
   const recent = eligible(1);
@@ -253,7 +257,7 @@ export const buildJournalInjection = (
   const lines = (list: JournalEntry[]) => list.map((e) => `- ${formatSpan(e.from, e.to)}：${e.content}`).join('\n');
   return [
     '【你和玩家相处的流水账（你的记忆）】',
-    '以下按时间从远到近，是对更早相处经历的客观记录。记录使用第三人称和真实姓名，具体年月日与事件不得省略或模糊化；更近的内容在下面聊天记录里。将其作为已发生的往事，不要每轮都复述。',
+    '以下按时间从远到近，是对更早相处经历的客观记录。记录使用第三人称和真实姓名，保留重要事件及原文可确认的日期或事件日期范围，不编造或扩大时间范围；更近的内容在下面聊天记录里。将其作为已发生的往事，不要每轮都复述。',
     long.length > 0 ? `久远的时光：\n${lines(long)}` : '',
     mid.length > 0 ? `一段时间以来：\n${lines(mid)}` : '',
     recent.length > 0 ? `不久之前：\n${lines(recent)}` : '',

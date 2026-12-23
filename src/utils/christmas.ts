@@ -57,11 +57,10 @@ export async function saveChristmasWish(year: number, wish: ChristmasWish, now =
 }
 export function christmasDue(years: Record<string, ChristmasYear>, now = new Date()): { year: number; phase: 'wish' | 'gifts' } | null {
   const year = now.getFullYear(), current = years[year];
-  if (now.getMonth() === 11 && now.getDate() >= 22) {
-    if (current?.wish && !current.giftSeen) return { year, phase: 'gifts' };
-    if (!current?.wish && !current?.eveSeen && !current?.giftSeen) return { year, phase: 'wish' };
+  if (now.getMonth() === 11 && now.getDate() >= 24 && !(current?.wish && current.gift)) {
+    return { year, phase: current?.wish ? 'gifts' : 'wish' };
   }
-  const pending = Object.keys(years).map(Number).filter(y => years[y].wish && !years[y].giftSeen && now >= new Date(y, 11, 22)).sort((a,b) => b-a)[0];
+  const pending = Object.keys(years).map(Number).filter(y => years[y].wish && !years[y].gift && now >= new Date(y, 11, 24)).sort((a,b) => b-a)[0];
   return pending ? { year: pending, phase: 'gifts' } : null;
 }
 export async function unlockChristmasTheme() { await setStorageItemsAtomically({ [CHRISTMAS_REWARD]: true }); notify(); }

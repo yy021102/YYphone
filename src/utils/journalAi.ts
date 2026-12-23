@@ -8,6 +8,7 @@ import {
   GrowthNote,
   JournalEntry,
   JournalLevel,
+  journalNarrativeRules,
   newJournalId,
   readDirectMessages,
   readGrowthNotes,
@@ -100,7 +101,7 @@ export const createJournalEntry = async (
     `你是角色「${name}」的记忆整理助手。请把${name}与玩家「${userName}」的下面这段微信聊天，整理成一篇给${name}自己回忆用的“流水账”。`,
     `角色设定（仅用于理解语气和立场）：${persona || '（无）'}`,
     '【记录】也可能是群聊转私信背景。涉及这类经历时保留来源群名及相关成员，区分群内发言与后续私信，不把其他成员说的话或约定记到玩家或我身上，也不推断其他成员知道私信内容。',
-    `用第三人称和真实姓名叙述${name}与${userName}的关键经历，不用“我”“对方”等代称混淆归属。保留线下剧情、手机内容、群聊转私信等必要来源与发言归属。优先记录新事实、关系变化、承诺和未完事项，不逐条复述聊天。`,
+    journalNarrativeRules(name, userName),
   ].join('\n');
   const text = await summarizeJournalParts(system, splitMessages(chunk).map(part => transcript(part, name, userName)));
   assertArchive();
@@ -142,7 +143,7 @@ const mergeEntries = async (charId: string, entries: JournalEntry[], target: Jou
   const userName = readUserName();
   const source = entries.map((e, i) => `【第 ${i + 1} 篇（${stamp(e.from)} 至 ${stamp(e.to)}）】\n${e.content}`).join('\n\n');
   const system = [
-    `你是角色「${name}」的记忆整理助手。下面是${name}按时间顺序对与玩家「${userName}」相处经历写下的多篇记录，请把它们压缩合并成一篇更概括的“${target === 2 ? '阶段回顾' : '长篇回顾'}”。`,
+    `你是角色「${name}」的记忆整理助手。下面是${name}按时间顺序对与玩家「${userName}」相处经历写下的多篇记录，请把它们压缩合并成一篇更概括的“${target === 2 ? '阶段回顾' : '合并回顾'}”。`,
     `角色设定（仅用于理解立场）：${persona || '（无）'}`,
     `用第三人称和真实姓名明确写出${name}与${userName}。合并重复和连续讨论，只保留能影响后续相处的关键事件、关系进展、稳定偏好和仍有效的约定；已解决事项只保留结论。比原篇明显精炼，不拼接原文，不逐项重述琐碎言行。`,
     '涉及群聊转私信的事件，仍须保留来源群名、相关成员和发言归属，不能把群内发言改写为私聊，也不能合并不同人的发言、关系或承诺。',
@@ -167,13 +168,14 @@ const mergeEntries = async (charId: string, entries: JournalEntry[], target: Jou
   };
 };
 
-/** 某一层未合并的篇数超过上限时，把最早的几篇合并成上一层的一篇，逐层向上。 */
+/** 阶段回顾保留最新一组；第四篇出现时，将此前三篇合并，合并回顾不再互相压缩。 */
 export const compressJournal = async (charId: string): Promise<number> => {
   const assertArchive = guardMemoryArchive(charId);
   let merges = 0;
-  for (let guard = 0; guard < 6; guard += 1) {
+  const maxMerges = unmergedOf(charId, 1).length + unmergedOf(charId, 2).length;
+  for (let guard = 0; guard < maxMerges; guard += 1) {
     let acted = false;
-    for (const level of [1, 2, 3] as const) {
+    for (const level of [1, 2] as const) {
       const { cap, mergeCount } = COMPRESSION[level];
       const unmerged = unmergedOf(charId, level);
       if (unmerged.length <= cap) continue;

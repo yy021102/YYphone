@@ -60,6 +60,7 @@ const TaobaoApp = lazy(() => import('./apps/TaobaoApp').then((module) => ({ defa
 const ForumApp = lazy(() => import('./apps/ForumApp').then((module) => ({ default: module.ForumApp })));
 const PomodoroApp = lazy(() => import('./apps/PomodoroApp').then((module) => ({ default: module.PomodoroApp })));
 const OfflineModeApp = lazy(() => import('./apps/OfflineModeApp').then((module) => ({ default: module.OfflineModeApp })));
+const IdentitySimulatorApp = lazy(() => import('./apps/IdentitySimulatorApp').then(module => ({ default: module.IdentitySimulatorApp })));
 const CoupleSpaceApp = lazy(() => import('./apps/CoupleSpaceApp').then((module) => ({ default: module.CoupleSpaceApp })));
 const SettingsApp = lazy(() => import('./apps/SettingsApp').then((module) => ({ default: module.SettingsApp })));
 const ThemeCustomizerApp = lazy(() => import('./apps/ThemeCustomizerApp').then((module) => ({ default: module.ThemeCustomizerApp })));
@@ -548,18 +549,21 @@ export default function App() {
   const currentTheme = THEMES.find((t) => t.id === beautySettings.themeId) || THEMES[0];
   const currentWallpaper =
     WALLPAPERS.find((w) => w.id === beautySettings.wallpaperId) || WALLPAPERS[0];
+  const homeWallpaper = winterGifts.claimed && winterGifts.wallpaper
+    ? `${import.meta.env.BASE_URL}openings/christmas.webp`
+    : beautySettings.wallpapers.homeScreen;
 
   // 让 html/body 的底色和小手机壁纸一致：即使浏览器栏、安全区或动态视口让页面露出一条边，
   // 看到的也是壁纸而不是别的颜色。
   useEffect(() => {
-    const homeImage = beautySettings.wallpapers.homeScreen;
+    const homeImage = homeWallpaper;
     const background = homeImage
       ? `url("${homeImage}") center / cover no-repeat`
       : !activeApp && !isLocked && activeHomeStyle === 'christmas' ? 'var(--christmas-desktop-background)'
       : !activeApp && !isLocked && activeHomeStyle === 'halloween' ? '#2b263e' : currentWallpaper.style;
     document.documentElement.style.background = background;
     document.body.style.background = background;
-  }, [beautySettings.wallpapers.homeScreen, activeHomeStyle, activeApp, isLocked, currentWallpaper.style]);
+  }, [homeWallpaper, activeHomeStyle, activeApp, isLocked, currentWallpaper.style]);
 
   const handleOpenApp = (appId: AppId) => {
     setCouponGift(null);
@@ -679,7 +683,7 @@ export default function App() {
       <div
         data-phone-canvas
         data-transparent-app-icons={beautySettings.transparentAppIcons ? '' : undefined}
-        data-home-wallpaper={beautySettings.wallpapers.homeScreen ? '' : undefined}
+        data-home-wallpaper={homeWallpaper ? '' : undefined}
         data-desktop-color={!activeApp && !isLocked && beautySettings.desktopAppearance?.textColor ? '' : undefined}
         data-desktop-panels={!activeApp && !isLocked && beautySettings.desktopAppearance?.panelOpacity !== undefined ? '' : undefined}
         data-desktop-icons={!activeApp && !isLocked && beautySettings.desktopAppearance?.iconOpacity !== undefined ? '' : undefined}
@@ -691,9 +695,9 @@ export default function App() {
             : 'pt-[max(env(safe-area-inset-top,0px),0px)] pb-0'
         }`}
         style={
-          beautySettings.wallpapers.homeScreen
+          homeWallpaper
             ? {
-                backgroundImage: `url("${beautySettings.wallpapers.homeScreen}")`,
+                backgroundImage: `url("${homeWallpaper}")`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
               }
@@ -703,14 +707,14 @@ export default function App() {
         <EdgeSwipeBack enabled={!isLocked && !openingVisible}/>
         <div className="contents" inert={openingVisible} aria-hidden={openingVisible || undefined}>
         {/* Dynamic theme backdrop wash */}
-        {!beautySettings.wallpapers.homeScreen && (activeApp || isLocked || !['minimal', 'moonlit', 'halloween', 'christmas'].includes(activeHomeStyle ?? 'classic')) && (
+        {!homeWallpaper && (activeApp || isLocked || !['minimal', 'moonlit', 'halloween', 'christmas'].includes(activeHomeStyle ?? 'classic')) && (
           <div
             className={`absolute inset-0 bg-gradient-to-b ${currentTheme.gradient} opacity-90 pointer-events-none transition-all duration-700`}
           />
         )}
 
         {/* Ambient aesthetic glow patches */}
-        {!beautySettings.wallpapers.homeScreen && (activeApp || isLocked || !['minimal', 'moonlit', 'halloween', 'christmas'].includes(activeHomeStyle ?? 'classic')) && (
+        {!homeWallpaper && (activeApp || isLocked || !['minimal', 'moonlit', 'halloween', 'christmas'].includes(activeHomeStyle ?? 'classic')) && (
           <>
             <div className="absolute -top-32 -right-32 w-80 h-80 rounded-full bg-[#DFF1FA] blur-3xl pointer-events-none opacity-70" />
             <div className="absolute top-1/2 -left-32 w-80 h-80 rounded-full bg-[#FAD4E0] blur-3xl pointer-events-none opacity-50" />
@@ -760,6 +764,7 @@ export default function App() {
               {activeApp === 'offline_mode' && (
                 <OfflineModeApp onBack={handleBackToHome} />
               )}
+              {activeApp === 'identity-simulator' && <IdentitySimulatorApp onBack={handleBackToHome}/>}
               {activeApp === 'couple_space' && (
                 <CoupleSpaceApp onBack={handleBackToHome} />
               )}
@@ -822,7 +827,7 @@ export default function App() {
               homeStyle={activeHomeStyle}
               freeDesktop={beautySettings.freeDesktop}
               onSaveFreeDesktop={layout => handleSaveBeautySettings({ ...beautySettings, freeDesktop: layout })}
-              wallpaperUrl={beautySettings.wallpapers.homeScreen}
+              wallpaperUrl={homeWallpaper}
               userProfile={userProfile}
               apps={MAIN_GRID_APPS}
               dockApps={DOCK_APPS}

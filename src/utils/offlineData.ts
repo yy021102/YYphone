@@ -23,6 +23,15 @@ export interface OfflinePreset {
   temperature: number;
 }
 
+/** The same writing style and requested length are used by offline stories and AU scenes. */
+export function offlinePresetPrompt(preset: OfflinePreset | undefined): string {
+  const entries = (preset?.entries ?? []).filter(e => e.enabled && e.content.trim());
+  return [
+    entries.length > 0 && `【写作要求】\n${entries.map((e, i) => `${i + 1}. ${e.title}：${e.content}`).join('\n')}`,
+    `【篇幅】每次生成的正文约 ${preset?.targetWords ?? 800} 字（可上下浮动 20%）。`,
+  ].filter(Boolean).join('\n\n');
+}
+
 export interface OfflineMessage {
   id: string;
   role: 'user' | 'ai';
